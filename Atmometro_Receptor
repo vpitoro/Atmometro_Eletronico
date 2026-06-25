@@ -1,0 +1,108 @@
+//////////////////////////////////////// CODIGO PARA ESP32
+////////////////////////////////////////
+// Bibliotecas para conexão Wi-Fi e envio HTTP via HTTPS
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+// Definição dos pinos usados pela Serial1 (para comunicação com sensores ou
+outro microcontrolador)
+#define S2RX 16  // Pino RX da Serial1
+#define S2TX 17  // Pino TX da Serial1
+// Credenciais da rede Wi-Fi
+const char* ssid = "substituir pelo nome da rede Wi-Fi"; // Nome
+da rede Wi - Fi const char* password = "Substituir pela senha da rede Wi-Fi";  // Senhada rede Wi-Fi
+// URL do script do Google Apps que irá receber os dados (POST)
+const char* scriptURL = "Substituir pelo Endereço URL gerado no App Script";
+// Variáveis para armazenar os valores dos sensores
+float ss1, ss2;            // Sensores analógicos (ex: umidade, luminosidade)
+float tp1, tp2, tp3, tp4;  // Sensores de temperatura
+// Strings auxiliares para manipulação de dados recebidos
+String dados;
+String senha;
+// Controle de tempo e contadores
+unsigned long tempoAgora = 0;  // Armazena o tempo atual (millis)
+unsigned long temp = 0;        // Marca o último tempo para reinicialização
+int cont = 0;                  // Contador de tentativas de conexão Wi-Fi
+int envios = 0;                // Contador de envios para controle de reinício
+void setup() {
+  Serial.begin(9600);                           // Inicializa a porta serial para monitoramento
+  Serial1.begin(9600, SERIAL_8N1, S2RX, S2TX);  // Inicializa a Serial1 nos pinos
+  definidos
+    WiFi.mode(WIFI_STA);       // Define o ESP32 como estação Wi-Fi (cliente)
+  WiFi.begin(ssid, password);  // Inicia conexão com Wi-Fi
+  Serial.print("Conectando ");
+  // Aguarda conexão com a rede Wi-Fi com tentativa máxima de 60 segundos (120 x
+500ms)
+while (WiFi.status() != WL_CONNECTED) {
+  cont++;
+  if (cont >= 120) { ESP.restart(); }  // Reinicia caso não conecte
+  delay(500);
+  Serial.print(".");
+}
+Serial.println(" WiFi conectado!");
+delay(3000);  // Pequena pausa após conexão
+}
+void loop() {
+  recebe();  // Executa leitura e envio dos dados, se disponíveis
+  // Verifica se passaram mais de 4 horas (14400000 ms) desde o último reset
+  tempoAgora = millis();
+  if ((unsigned long)(tempoAgora - temp) >= 14400000) {
+    temp = millis();
+    ESP.restart();  // Reinicia o dispositivo para evitar travamentos a longo
+    prazo
+  }
+}
+void recebe() {  // Verifica se há dados disponíveis na Serial1
+  if (Serial1.available() > 0) {
+    dados = Serial1.readStringUntil('*');  // Lê os dados até encontrar '*'
+    // Verifica se a string contém as palavras-chave esperadas e extrai a senha
+    if ((dados.indexOf("sen ") >= 0) && (dados.indexOf("senf") > 0) && (dados.indexOf("fim") > 1)) {
+      int senhai = (dados.indexOf("sen ") + 4);  // Posição inicial da senha
+      int senhaf = (dados.indexOf("senf") - 1);  // Posição final da senha
+      senha = dados.substring(senhai, senhaf);   // Extrai a senha
+    } else {
+      senha = " ";  // Senha inválida
+    }
+    // Verifica se a senha recebida é a correta
+    if (senha == "20242") {
+      // Extrai os valores dos sensores, caso as tags estejam presentes
+      if (dados.indexOf("S1 ") > 0) ss1 = dados.substring(dados.indexOf("S1 ") + 3, dados.indexOf("S1F")).toFloat();
+      if (dados.indexOf("S2 ") > 0) ss2 = dados.substring(dados.indexOf("S2 ") + 3, dados.indexOf("S2F")).toFloat();
+      if (dados.indexOf("T1 ") > 0) tp1 = dados.substring(dados.indexOf("T1 ") + 3, dados.indexOf("T1F")).toFloat();
+      if (dados.indexOf("T2 ") > 0) tp2 = dados.substring(dados.indexOf("T2 ") + 3, dados.indexOf("T2F")).toFloat();
+      if (dados.indexOf("T3 ") > 0) tp3 = dados.substring(dados.indexOf("T3 ") + 3, dados.indexOf("T3F")).toFloat();
+      if (dados.indexOf("T4 ") > 0) tp4 = dados.substring(dados.indexOf("T4 ") + 3, dados.indexOf("T4F")).toFloat();
+      // Validação dos valores dos sensores
+      if (ss1 < 0 || ss1 > 1023) ss1 = 0;
+      if (ss2 < 0 || ss2 > 1023) ss2 = 0;
+      if (tp1 < -50 || tp1 > 100) tp1 = 0;
+      if (tp2 < -50 || tp2 > 100) tp2 = 0;
+      if (tp3 < -50 || tp3 > 100) tp3 = 0;
+      if (tp4 < -50 || tp4 > 100) tp4 = 0;
+      // Envio dos dados para o Google Sheets via HTTP POST
+      {
+        HTTPClient http;
+        http.begin(scriptURL);  // Inicializa a requisição com a URL
+        http.setInsecure();     // Ignora validação do certificado HTTPS
+        (não recomendado em produção)
+          http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+        // Monta os dados a serem enviados na requisição
+        String postData =
+          "ss1=" + String(ss1) + "&ss2=" + String(ss2) + "&tp1=" + String(tp1) + "&tp2=" + String(tp2) + "&tp3=" + String(tp3) + "&tp4=" + String(tp4);  // Envia a requisição POST e imprime o código de resposta
+        int httpCode = http.POST(postData);
+        Serial.print("HTTP Response: ");
+        Serial.println(httpCode);
+        http.end();  // Finaliza a conexão HTTP
+      }
+      // Incrementa o contador de envios e reinicia após 180 envios
+      envios++;
+      if (envios >= 180) {
+        Serial.println("Reiniciando após 180 envios.");
+        ESP.restart();
+      }
+    }
+    // Limpa as variáveis de controle
+    dados = " ";
+    senha = " ";
+  }
+}
