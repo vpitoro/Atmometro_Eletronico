@@ -1,0 +1,24 @@
+//////////////////////////////////////// GOOGLE APP SCRIPT
+////////////////////////////////////////
+// Função que é executada automaticamente quando a planilha recebe uma requisição
+HTTP POST
+function doPost(e) {
+// Obtém a planilha ativa (a aba atual onde os dados serão registrados)
+var sheet = SpreadsheetApp.getActiveSheet();
+// Cria um objeto de data/hora do momento atual
+var now = new Date();
+// Adiciona uma nova linha à planilha com os dados recebidos
+// Cada elemento do array será inserido em uma coluna
+sheet.appendRow([
+now, // Coluna 1: Data e hora do recebimento
+e.parameter.ss1, // Coluna 2: Valor do sensor ss1 (umidade ou similar)
+e.parameter.ss2, // Coluna 3: Valor do sensor ss2
+e.parameter.tp1, // Coluna 4: Temperatura 1
+e.parameter.tp2, // Coluna 5: Temperatura 2
+e.parameter.tp3, // Coluna 6: Temperatura 3
+e.parameter.tp4 // Coluna 7: Temperatura 4
+]);
+// Retorna uma resposta de texto simples ao cliente HTTP (como o ESP32)
+return ContentService.createTextOutput("OK");
+}
+
